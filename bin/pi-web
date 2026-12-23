@@ -1,0 +1,241 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+WEBUI_PORT="${PI_WEB_WEBUI_PORT:-8081}"
+TERMINAL_PORT="${PI_WEB_TERMINAL_PORT:-8000}"
+STATE_DIR="${PI_WEB_STATE_DIR:-$HOME/.pi-web}"
+KEY_FILE="${PI_WEB_KEY_FILE:-$HOME/.open-terminal-api-key}"
+OPEN_TERMINAL_AGENTS="${PI_WEB_OPEN_TERMINAL_AGENTS:-pi}"
+WEBUI_LOG="$STATE_DIR/open-webui.log"
+TERMINAL_LOG="$STATE_DIR/open-terminal.log"
+WEBUI_PID="$STATE_DIR/open-webui.pid"
+TERMINAL_PID="$STATE_DIR/open-terminal.pid"
+WORKSPACE_FILE="$STATE_DIR/workspace"
+
+log() {
+  printf '%s\n' "$*"
+}
+
+error() {
+  printf 'Fehler: %s\n' "$*" >&2
+}
+
+usage() {
+  cat <<'EOF'
+Verwendung:
+  pi-web [ordner]   Open WebUI und Open Terminal starten und Browser öffnen
+  pi-web status     Status anzeigen
+  pi-web stop       Von pi-web gestartete Server stoppen
+
+Standard-Arbeitsordner: aktuelles Verzeichnis
+EOF
+}
+
+http_running() {
+  curl -sS --max-time 2 -o /dev/null "$1" >/dev/null 2>&1
+}
+
+webui_running() {
+  http_running "http://127.0.0.1:${WEBUI_PORT}/"
+}
+
+terminal_running() {
+  http_running "http://127.0.0.1:${TERMINAL_PORT}/"
+}
+
+require_commands() {
+  local cmd
+  for cmd in uvx openssl curl pi; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+      error "Benötigtes Programm fehlt: $cmd"
+      exit 1
+    fi
+  done
+}
+
+ensure_key() {
+  if [[ -s "$KEY_FILE" ]]; then
+    chmod 600 "$KEY_FILE"
+    return
+  fi
+  mkdir -p "$(dirname "$KEY_FILE")"
+  (umask 077; openssl rand -hex 32 >"$KEY_FILE")
+  chmod 600 "$KEY_FILE"
+}
+
+start_webui() {
+  if webui_running; then
+    log "Open WebUI läuft bereits."
+    return 0
+  fi
+
+  mkdir -p "$STATE_DIR"
+  log "Starte Open WebUI auf Port $WEBUI_PORT …"
+  nohup env DATA_DIR="$HOME/.open-webui" uvx --python 3.12 open-webui@latest serve --host 127.0.0.1 --port "$WEBUI_PORT" >"$WEBUI_LOG" 2>&1 &
+  echo $! >"$WEBUI_PID"
+
+  for _ in {1..60}; do
+    if webui_running; then
+      return 0
+    fi
+    if ! kill -0 "$(cat "$WEBUI_PID")" 2>/dev/null; then
+      break
+    fi
+    sleep 1
+  done
+
+  error "Open WebUI startet nicht. Log: $WEBUI_LOG"
+  return 1
+}
+
+start_terminal() {
+  if terminal_running; then
+    if [[ -f "$WORKSPACE_FILE" ]] && [[ "$(cat "$WORKSPACE_FILE")" == "$workspace" ]]; then
+      log "Open Terminal läuft bereits mit dem richtigen Arbeitsordner."
+      return 0
+    fi
+
+    if [[ -f "$TERMINAL_PID" ]]; then
+      log "Arbeitsordner geändert. Starte Open Terminal neu …"
+      stop_pid_file "$TERMINAL_PID" "Open Terminal"
+      rm -f "$WORKSPACE_FILE"
+
+      for _ in {1..10}; do
+        if ! terminal_running; then
+          break
+        fi
+        sleep 1
+      done
+
+      if terminal_running; then
+        error "Open Terminal lässt sich nicht stoppen."
+        return 1
+      fi
+    else
+      error "Open Terminal läuft bereits mit einem anderen Arbeitsordner. Stoppe es manuell und starte pi-web erneut."
+      return 1
+    fi
+  fi
+
+  mkdir -p "$STATE_DIR"
+  log "Starte Open Terminal auf Port $TERMINAL_PORT …"
+  nohup env OPEN_TERMINAL_AGENTS="$OPEN_TERMINAL_AGENTS" uvx open-terminal@latest run --host 127.0.0.1 --port "$TERMINAL_PORT" --api-key "$(cat "$KEY_FILE")" --cwd "$workspace" --cors-allowed-origins "http://127.0.0.1:${WEBUI_PORT}" >"$TERMINAL_LOG" 2>&1 &
+  echo $! >"$TERMINAL_PID"
+
+  for _ in {1..60}; do
+    if terminal_running; then
+      printf '%s\n' "$workspace" >"$WORKSPACE_FILE"
+      return 0
+    fi
+    if ! kill -0 "$(cat "$TERMINAL_PID")" 2>/dev/null; then
+      break
+    fi
+    sleep 1
+  done
+
+  error "Open Terminal startet nicht. Log: $TERMINAL_LOG"
+  return 1
+}
+
+stop_pid_file() {
+  local pid_file="$1"
+  local name="$2"
+  local pid
+
+  if [[ ! -f "$pid_file" ]]; then
+    log "$name wurde nicht von pi-web gestartet."
+    return 0
+  fi
+
+  pid="$(cat "$pid_file")"
+  if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null || true
+    log "$name gestoppt."
+  fi
+  rm -f "$pid_file"
+}
+
+stop_services() {
+  stop_pid_file "$TERMINAL_PID" "Open Terminal"
+  stop_pid_file "$WEBUI_PID" "Open WebUI"
+  rm -f "$WORKSPACE_FILE"
+}
+
+show_status() {
+  if ! command -v curl >/dev/null 2>&1; then
+    error "curl fehlt."
+    exit 1
+  fi
+
+  if webui_running; then
+    log "Open WebUI: läuft auf http://127.0.0.1:${WEBUI_PORT}"
+  else
+    log "Open WebUI: nicht erreichbar"
+  fi
+
+  if terminal_running; then
+    log "Open Terminal: läuft auf http://127.0.0.1:${TERMINAL_PORT}"
+  else
+    log "Open Terminal: nicht erreichbar"
+  fi
+}
+
+open_browser() {
+  local url="http://127.0.0.1:${WEBUI_PORT}"
+  case "$(uname -s)" in
+    Darwin)
+      if ! open "$url" >/dev/null 2>&1; then
+        log "Öffne manuell: $url"
+      fi
+      ;;
+    Linux)
+      if ! xdg-open "$url" >/dev/null 2>&1; then
+        log "Öffne manuell: $url"
+      fi
+      ;;
+    *)
+      log "Öffne manuell: $url"
+      ;;
+  esac
+}
+
+start_services() {
+  require_commands
+  ensure_key
+  mkdir -p "$STATE_DIR" "$workspace"
+  workspace="$(cd "$workspace" && pwd)"
+
+  start_webui
+  start_terminal
+
+  log "Arbeitsordner: $workspace"
+  log "Open WebUI: http://127.0.0.1:${WEBUI_PORT}"
+  log "Open Terminal: http://127.0.0.1:${TERMINAL_PORT}"
+  open_browser
+}
+
+case "${1:-}" in
+  stop)
+    stop_services
+    exit 0
+    ;;
+  status)
+    show_status
+    exit 0
+    ;;
+  help|-h|--help)
+    usage
+    exit 0
+    ;;
+  start)
+    shift
+    ;;
+esac
+
+if [[ $# -gt 1 ]]; then
+  usage >&2
+  exit 1
+fi
+
+workspace="${1:-${PI_WEB_WORKDIR:-$PWD}}"
+start_services
