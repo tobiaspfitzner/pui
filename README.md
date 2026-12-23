@@ -37,6 +37,33 @@ npm start
 
 The server binds to `127.0.0.1` by default. `HOST` and `PORT` can override the bind address and port.
 
+## Open WebUI + Pi Starter (macOS)
+
+`bin/pi-web` starts Open WebUI and Open Terminal without Docker and opens the browser. Pi must already be installed and available as `pi`.
+
+```bash
+mkdir -p "$HOME/.local/bin"
+curl -fsSL https://raw.githubusercontent.com/tobiaspfitzner/pui/main/bin/pi-web -o "$HOME/.local/bin/pi-web"
+chmod +x "$HOME/.local/bin/pi-web"
+
+pi-web
+```
+
+The default workspace is `$HOME/.pui`. Use another directory with:
+
+```bash
+pi-web /path/to/project
+```
+
+Further commands:
+
+```bash
+pi-web status
+pi-web stop
+```
+
+The API key is stored in `$HOME/.open-terminal-api-key`. Logs and PID files are stored in `$HOME/.pi-web`.
+
 ## Checks
 
 ```bash
