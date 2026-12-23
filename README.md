@@ -49,7 +49,9 @@ chmod +x "$HOME/.local/bin/pi-web"
 pi-web
 ```
 
-The default workspace is the current directory. If you run `pi-web` in another directory, Open Terminal restarts with the new workspace. Use another directory explicitly with:
+The default workspace is the current directory. If you run `pi-web` in another directory, Open Terminal restarts with the new workspace. By default, `OPEN_TERMINAL_AGENTS=pi` is set, so only Pi agent models are offered. To allow other agents, set `PI_WEB_OPEN_TERMINAL_AGENTS`, for example `PI_WEB_OPEN_TERMINAL_AGENTS="claude-code,pi" pi-web`; an empty value allows all agents.
+
+Use another directory explicitly with:
 
 ```bash
 pi-web /path/to/project

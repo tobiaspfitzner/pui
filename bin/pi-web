@@ -5,6 +5,7 @@ WEBUI_PORT="${PI_WEB_WEBUI_PORT:-8081}"
 TERMINAL_PORT="${PI_WEB_TERMINAL_PORT:-8000}"
 STATE_DIR="${PI_WEB_STATE_DIR:-$HOME/.pi-web}"
 KEY_FILE="${PI_WEB_KEY_FILE:-$HOME/.open-terminal-api-key}"
+OPEN_TERMINAL_AGENTS="${PI_WEB_OPEN_TERMINAL_AGENTS:-pi}"
 WEBUI_LOG="$STATE_DIR/open-webui.log"
 TERMINAL_LOG="$STATE_DIR/open-terminal.log"
 WEBUI_PID="$STATE_DIR/open-webui.pid"
@@ -118,7 +119,7 @@ start_terminal() {
 
   mkdir -p "$STATE_DIR"
   log "Starte Open Terminal auf Port $TERMINAL_PORT …"
-  nohup uvx open-terminal@latest run --host 127.0.0.1 --port "$TERMINAL_PORT" --api-key "$(cat "$KEY_FILE")" --cwd "$workspace" --cors-allowed-origins "http://127.0.0.1:${WEBUI_PORT}" >"$TERMINAL_LOG" 2>&1 &
+  nohup env OPEN_TERMINAL_AGENTS="$OPEN_TERMINAL_AGENTS" uvx open-terminal@latest run --host 127.0.0.1 --port "$TERMINAL_PORT" --api-key "$(cat "$KEY_FILE")" --cwd "$workspace" --cors-allowed-origins "http://127.0.0.1:${WEBUI_PORT}" >"$TERMINAL_LOG" 2>&1 &
   echo $! >"$TERMINAL_PID"
 
   for _ in {1..60}; do
