@@ -25,7 +25,7 @@ Verwendung:
   pi-web status     Status anzeigen
   pi-web stop       Von pi-web gestartete Server stoppen
 
-Standard-Arbeitsordner: $HOME/.pui
+Standard-Arbeitsordner: aktuelles Verzeichnis
 EOF
 }
 
@@ -209,5 +209,5 @@ if [[ $# -gt 1 ]]; then
   exit 1
 fi
 
-workspace="${1:-${PI_WEB_WORKDIR:-$HOME/.pui}}"
+workspace="${1:-${PI_WEB_WORKDIR:-$PWD}}"
 start_services

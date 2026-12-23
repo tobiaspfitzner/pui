@@ -49,7 +49,7 @@ chmod +x "$HOME/.local/bin/pi-web"
 pi-web
 ```
 
-The default workspace is `$HOME/.pui`. Use another directory with:
+The default workspace is the current directory. Use another directory with:
 
 ```bash
 pi-web /path/to/project
