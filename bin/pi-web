@@ -9,6 +9,7 @@ WEBUI_LOG="$STATE_DIR/open-webui.log"
 TERMINAL_LOG="$STATE_DIR/open-terminal.log"
 WEBUI_PID="$STATE_DIR/open-webui.pid"
 TERMINAL_PID="$STATE_DIR/open-terminal.pid"
+WORKSPACE_FILE="$STATE_DIR/workspace"
 
 log() {
   printf '%s\n' "$*"
@@ -88,8 +89,31 @@ start_webui() {
 
 start_terminal() {
   if terminal_running; then
-    log "Open Terminal läuft bereits."
-    return 0
+    if [[ -f "$WORKSPACE_FILE" ]] && [[ "$(cat "$WORKSPACE_FILE")" == "$workspace" ]]; then
+      log "Open Terminal läuft bereits mit dem richtigen Arbeitsordner."
+      return 0
+    fi
+
+    if [[ -f "$TERMINAL_PID" ]]; then
+      log "Arbeitsordner geändert. Starte Open Terminal neu …"
+      stop_pid_file "$TERMINAL_PID" "Open Terminal"
+      rm -f "$WORKSPACE_FILE"
+
+      for _ in {1..10}; do
+        if ! terminal_running; then
+          break
+        fi
+        sleep 1
+      done
+
+      if terminal_running; then
+        error "Open Terminal lässt sich nicht stoppen."
+        return 1
+      fi
+    else
+      error "Open Terminal läuft bereits mit einem anderen Arbeitsordner. Stoppe es manuell und starte pi-web erneut."
+      return 1
+    fi
   fi
 
   mkdir -p "$STATE_DIR"
@@ -99,6 +123,7 @@ start_terminal() {
 
   for _ in {1..60}; do
     if terminal_running; then
+      printf '%s\n' "$workspace" >"$WORKSPACE_FILE"
       return 0
     fi
     if ! kill -0 "$(cat "$TERMINAL_PID")" 2>/dev/null; then
@@ -132,6 +157,7 @@ stop_pid_file() {
 stop_services() {
   stop_pid_file "$TERMINAL_PID" "Open Terminal"
   stop_pid_file "$WEBUI_PID" "Open WebUI"
+  rm -f "$WORKSPACE_FILE"
 }
 
 show_status() {
@@ -181,6 +207,7 @@ start_services() {
   start_webui
   start_terminal
 
+  log "Arbeitsordner: $workspace"
   log "Open WebUI: http://127.0.0.1:${WEBUI_PORT}"
   log "Open Terminal: http://127.0.0.1:${TERMINAL_PORT}"
   open_browser

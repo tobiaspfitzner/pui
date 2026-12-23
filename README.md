@@ -49,7 +49,7 @@ chmod +x "$HOME/.local/bin/pi-web"
 pi-web
 ```
 
-The default workspace is the current directory. Use another directory with:
+The default workspace is the current directory. If you run `pi-web` in another directory, Open Terminal restarts with the new workspace. Use another directory explicitly with:
 
 ```bash
 pi-web /path/to/project
